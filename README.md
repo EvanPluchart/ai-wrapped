@@ -32,7 +32,7 @@ Il faut juste Python 3 : aucune dépendance à installer.
 
 1. Cloner le dépôt :
    ```bash
-   git clone git@gitlab.infra.koul.io:e-pluchart/ai-wrapped.git && cd ai-wrapped
+   git clone https://github.com/EvanPluchart/ai-wrapped.git && cd ai-wrapped
    ```
 2. Voir la démo, avec des données fictives :
    ```bash

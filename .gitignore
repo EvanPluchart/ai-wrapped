@@ -1,0 +1,9 @@
+# Données personnelles : ne jamais committer
+data/
+backup/
+captures/
+wrapped.html
+demo.html
+demo/wrapped-demo.html
+__pycache__/
+.DS_Store

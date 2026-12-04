@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Mon année IA</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT@0,9..144,100..900,0..100;1,9..144,100..900,0..100&family=Martian+Mono:wdth,wght@75..112.5,100..800&display=swap" rel="stylesheet">
+<style>
+/* Deux voix. La machine parle en chasse fixe, un bloc de couleur par mot, comme un flux de tokens.
+   Ce qui te concerne, toi, est en Fraunces. Et tout ce qui se compte se dessine en petits carrés. */
+:root {
+  --encre: #1B1145; --citron: #FFE14A; --cobalt: #2B3CFF; --lilas: #DCD0FF;
+  --menthe: #74EDC3; --rose: #FF9CD2; --corail: #FF5A47; --blanc: #FDFBFF;
+  --serif: "Fraunces", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --mono: "Martian Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --spring: cubic-bezier(.34, 1.56, .64, 1);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+  background: color-mix(in srgb, var(--bg, var(--encre)) 70%, #000);
+  display: grid; place-items: center; overflow: hidden; font-family: var(--serif);
+  transition: background .6s var(--ease); -webkit-font-smoothing: antialiased;
+}
+body.pc { background: var(--bg, var(--encre)); }
+body::before { /* grain léger, pour que les aplats ne fassent pas « écran plat » */
+  content: ""; position: fixed; inset: 0; z-index: 9; pointer-events: none; opacity: .14; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* --- la scène : 9:16 en mobile, plein écran en PC. --u est l'unité de toutes les cartes --- */
+.story {
+  position: relative; height: min(100svh, 920px); aspect-ratio: 9 / 16; max-width: 100vw;
+  border-radius: clamp(0px, (100vw - 560px) * 99, 30px); overflow: hidden;
+  box-shadow: 0 40px 120px -30px rgb(0 0 0 / .6);
+  container-type: inline-size; --u: 1cqi;
+}
+.pc .story { /* plein écran : les cartes couvrent toute la fenêtre, leur contenu tient dans un cadre 16:9 centré de largeur --w */
+  width: 100vw; height: 100svh; aspect-ratio: auto; border-radius: 0; box-shadow: none;
+  --w: min(100vw, 100svh * 16 / 9); --u: calc(var(--w) * .0044);
+  --px: calc((100vw - var(--w)) / 2); --py: calc((100svh - var(--w) * 9 / 16) / 2);
+}
+
+.bars { position: absolute; z-index: 5; inset: 14px 14px auto; display: flex; gap: 5px; }
+.bars span { flex: 1; height: 3px; border-radius: 3px; background: color-mix(in srgb, currentColor 28%, transparent); overflow: hidden; }
+.bars i { display: block; height: 100%; width: 0; background: currentColor; }
+.bars .done i { width: 100%; }
+.bars .now i { animation: fill var(--dur, 9s) linear forwards; }
+@keyframes fill { to { width: 100%; } }
+.paused .bars .now i, .paused .card *, .paused .card *::after { animation-play-state: paused !important; }
+
+.nav { position: absolute; top: 0; bottom: 0; width: 35%; background: none; border: 0; cursor: pointer; color: inherit; }
+.nav.prev { left: 0; } .nav.next { right: 0; width: 65%; }
+.nav:focus-visible { outline: none; }
+/* les zones de navigation restent sous les cartes : leur anneau de focus est dessiné par-dessus, sans capter les clics */
+.story:has(.nav:focus-visible)::after { content: ""; position: absolute; z-index: 6; top: 6px; bottom: 6px; border: 3px solid currentColor; border-radius: 20px; pointer-events: none; }
+.story:has(.prev:focus-visible)::after { left: 6px; width: calc(35% - 12px); }
+.story:has(.next:focus-visible)::after { right: 6px; width: calc(65% - 12px); }
+
+.mode { /* interrupteur mobile / PC */
+  position: absolute; z-index: 7; top: 27px; right: 12px; display: flex; gap: 2px; padding: 3px;
+  border: 0; border-radius: 99px; cursor: pointer; color: inherit; opacity: .8;
+  background: color-mix(in srgb, currentColor 16%, transparent); transition: opacity .2s;
+}
+.mode::before { content: ""; position: absolute; inset: -8px; }
+.mode:hover, .mode:focus-visible { opacity: 1; }
+.mode:focus-visible, .again:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+.mode svg { width: 30px; height: 24px; padding: 4px 7px; border-radius: 99px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.mode[aria-checked="false"] svg:first-child, .mode[aria-checked="true"] svg:last-child { background: currentColor; stroke: var(--cardbg, #000); }
+
+.pause, .hint { position: absolute; z-index: 5; left: 0; right: 0; text-align: center; pointer-events: none; font: 500 11px/1.3 var(--mono); font-stretch: 85%; }
+.pause { top: 30px; opacity: 0; transition: opacity .2s; }
+.paused .pause { opacity: .85; }
+.hint { bottom: 10px; opacity: .6; padding: 0 12px; }
+
+/* --- cartes --- */
+.card {
+  position: absolute; inset: 0; font-size: var(--u); padding: 13em 8em 8em; overflow: hidden;
+  display: flex; flex-direction: column; gap: 3.2em;
+  background: var(--bg); color: var(--fg); visibility: hidden;
+  pointer-events: none; /* les appuis traversent la carte jusqu'aux deux zones de navigation */
+}
+.card.was { visibility: visible; }
+.card.on { visibility: visible; z-index: 1; animation: wipe .6s var(--ease) both; }
+.card.on.back { animation-name: wipe-back; }
+@keyframes wipe { from { clip-path: polygon(100% 0, 100% 0, 100% 100%, 130% 100%); } to { clip-path: polygon(-30% 0, 100% 0, 100% 100%, 0 100%); } }
+@keyframes wipe-back { from { clip-path: polygon(0 0, 0 0, -30% 100%, 0 100%); } to { clip-path: polygon(0 0, 130% 0, 100% 100%, 0 100%); } }
+.txt { display: contents; }
+.art { order: 5; flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 2.4em; }
+.art > svg { flex: 0 1 auto; min-height: 0; width: 100%; overflow: visible; }
+.after { order: 9; }
+.pc .card { padding: calc(var(--py) + 14em) calc(var(--px) + 12em) calc(var(--py) + 10em); display: grid; grid-template: minmax(0, 1fr) / var(--txt, 84em) minmax(0, 1fr); column-gap: 7em; align-items: center; }
+.pc .txt { display: flex; flex-direction: column; gap: 3.6em; min-width: 0; }
+.pc .art { height: 100%; }
+.pc .art .key { justify-content: center; }
+
+/* la phrase de la carte : un bloc par mot, qui arrivent un par un */
+.say { font: 800 8.2em/1 var(--mono); font-stretch: 75%; }
+.say.s { font-size: 5.4em; }
+.pc .say { font-size: 7.4em; } .pc .say.s { font-size: 5em; }
+.ln { display: flex; gap: .13em; margin-bottom: .13em; white-space: pre; }
+.tk { padding: .2em .2em .24em; border-radius: .13em; background: var(--kb); color: var(--kf, var(--encre)); }
+.k0 { --kb: var(--k0); --kf: var(--f0); } .k1 { --kb: var(--k1); --kf: var(--f1); } .k2 { --kb: var(--k2); --kf: var(--f2); }
+.caret { width: .5em; border-radius: .1em; background: currentColor; opacity: 0; }
+.on .tk { animation: tok .4s var(--spring) both; animation-delay: calc(200ms + var(--i) * 95ms); }
+.on .caret { animation: blink .5s steps(1) 4 forwards; animation-delay: calc(200ms + var(--i) * 95ms); }
+@keyframes tok { from { opacity: 0; transform: translateY(.35em) scale(.9); } }
+@keyframes blink { 0% { opacity: 1; } 50% { opacity: 0; } }
+
+.hero { font: 900 34em/.86 var(--serif); font-variation-settings: "SOFT" 100; letter-spacing: -.035em; font-variant-numeric: lining-nums; }
+.rise { display: block; overflow: hidden; padding: 0 .06em .08em .03em; margin: 0 -.06em 0 -.03em; }
+.rise span { display: inline-block; }
+.on .rise span { animation: glyph .9s var(--ease) both; animation-delay: calc(var(--t, 400) * 1ms + var(--i) * 70ms); }
+@keyframes glyph { from { transform: translateY(105%) rotate(8deg); } }
+.lead { font: 400 4.3em/1.32 var(--serif); font-variation-settings: "SOFT" 50; max-width: 36ch; text-wrap: pretty; }
+.pc .lead { font-size: 4.1em; }
+.lead b { font-weight: 700; }
+.on .in { animation: rise .8s var(--ease) both; animation-delay: calc(var(--t, 0) * 1ms); }
+@keyframes rise { from { opacity: 0; transform: translateY(22px); } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes pop { from { transform: scale(0); } }
+
+.facts { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 3em; }
+.facts b { display: block; font: 900 7.4em/1 var(--serif); font-variation-settings: "SOFT" 100; letter-spacing: -.03em; white-space: nowrap; }
+.facts span { display: block; margin-top: .55em; font: 500 2.55em/1.42 var(--mono); font-stretch: 80%; opacity: .82; }
+.key { list-style: none; display: flex; flex-wrap: wrap; gap: .5em 1.8em; font: 500 2.55em/1.4 var(--mono); font-stretch: 80%; }
+.key i { display: inline-block; width: .85em; height: .85em; margin-right: .55em; border-radius: .2em; background: var(--c, currentColor); vertical-align: -.08em; }
+.key .unit { opacity: .75; }
+
+/* 1. l'année, un carré par jour */
+.c-intro { --bg: var(--encre); --fg: #F3EEFF; --k0: var(--citron); --k1: var(--lilas); --k2: var(--menthe); }
+.yr { font-size: 31em; color: var(--citron); white-space: nowrap; }
+.pc .c-intro { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); row-gap: 5em; padding-top: calc(var(--py) + 13em); }
+.pc .c-intro .txt { display: grid; grid-template-columns: 1fr auto; gap: 3.2em 8em; align-items: end; }
+.pc .c-intro .lead { grid-column: 1; max-width: 46ch; }
+.pc .yr { font-size: 37em; grid-column: 2; grid-row: 1 / span 2; margin-bottom: -.05em; }
+.cal text { font: 600 6.6px var(--mono); font-stretch: 85%; fill: currentColor; opacity: .62; }
+.cal rect { fill: var(--citron); transform-box: fill-box; transform-origin: center; }
+.cal .zero { fill: currentColor; opacity: .17; }
+.cal .est { fill: none; stroke: var(--citron); stroke-width: 1.1; }
+.cal .rec { fill: var(--corail); }
+.cal .run { fill: var(--lilas); opacity: .2; }
+.cal .halo { fill: none; stroke: var(--corail); stroke-width: 1.2; transform-box: fill-box; transform-origin: center; }
+.on .cal rect { animation: pop .5s var(--spring) both; animation-delay: calc(650ms + var(--d)); }
+.on .cal .run { animation: fade .7s both 2.2s; }
+.on .cal .halo { animation: ping 1.1s var(--ease) both 2.3s; }
+@keyframes ping { from { transform: scale(.3); opacity: 0; } 40% { opacity: 1; } }
+.c-intro .key .est { background: none; box-shadow: inset 0 0 0 .12em var(--citron); }
+.c-intro .key .run { width: 2.2em; border-radius: 99px; background: color-mix(in srgb, var(--lilas) 30%, transparent); }
+
+/* 2. le total, puis le mur : un carré pour cent millions de tokens */
+.c-total { --bg: var(--citron); --fg: var(--encre); --k0: var(--encre); --f0: var(--citron); --k1: var(--blanc); --k2: var(--cobalt); --f2: #fff; }
+.pc .c-total { --txt: 96em; }
+.odo { display: flex; align-items: flex-end; font-size: 38em; line-height: 1; font-variant-numeric: lining-nums tabular-nums; margin: -.1em 0 .1em -.03em; }
+.pc .odo { font-size: 43em; }
+.odo .col { height: 1em; overflow: hidden; }
+.odo i { display: block; font-style: normal; transform: translateY(calc(var(--n) * -1em)); }
+.odo b { display: block; height: 1em; font-weight: inherit; }
+.on .odo i { animation: roll 2.1s cubic-bezier(.16, 1, .3, 1) both .3s; }
+@keyframes roll { from { transform: translateY(0); } }
+.c-total .say { font-size: 6.5em; }
+.wall rect { transform-box: fill-box; transform-origin: center; fill: var(--encre); }
+.wall .f { fill: var(--cobalt); } .wall .o { fill: var(--corail); }
+.wall text { font: 700 var(--fs) var(--mono); font-stretch: 80%; fill: var(--encre); text-anchor: end; }
+.wall path { fill: none; stroke: var(--encre); stroke-width: 1.4; }
+.on .wall rect { animation: pop .4s var(--ease) both; animation-delay: calc(450ms + var(--d)); }
+.on .wall .o { animation: pop .6s var(--spring) both 2.25s; }
+.on .wall .call { animation: fade .5s both 2.5s; }
+
+/* 3. les mois, empilés avec les mêmes carrés */
+.c-months { --bg: var(--cobalt); --fg: #fff; --k0: var(--blanc); --k1: var(--citron); --k2: var(--encre); --f2: #fff; }
+.pc .c-months { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.pc .c-months .txt { grid-area: 1 / 1; align-self: start; justify-self: start; z-index: 1; max-width: 86em; }
+.pc .c-months.flip .txt { justify-self: end; }
+.pc .c-months .art { grid-area: 1 / 1; justify-content: flex-end; }
+.mon rect { fill: #fff; transform-box: fill-box; transform-origin: center; }
+.mon .q1 { opacity: .5; }
+.mon .q2 { fill: none; stroke: #fff; stroke-width: 1.5; }
+.mon line { stroke: #fff; stroke-width: 1.5; opacity: .45; }
+.mon text { font-family: var(--mono); font-stretch: 80%; font-weight: 600; fill: #fff; text-anchor: middle; }
+.mon .ml { opacity: .75; } .mon .ml.hot { opacity: 1; font-weight: 800; }
+.mon .tag rect { fill: var(--citron); } .mon .tag text { fill: var(--encre); font-weight: 800; }
+.mon .tag { transform-box: fill-box; transform-origin: center bottom; }
+.on .mon rect { animation: pop .35s var(--ease) both; animation-delay: calc(500ms + var(--d)); }
+.on .mon .tag { animation: stamp .5s var(--spring) both 2.1s; }
+@keyframes stamp { from { transform: scale(2.2) rotate(-8deg); opacity: 0; } }
+.c-months .key i { background: #fff; } .c-months .key .q1 { opacity: .5; } .c-months .key .q2 { background: none; box-shadow: inset 0 0 0 .12em #fff; }
+
+/* 4. les modèles, mois par mois : qui a pris le relais */
+.c-models { --bg: var(--lilas); --fg: var(--encre); --k0: var(--encre); --f0: var(--lilas); --k1: var(--blanc); --k2: var(--cobalt); --f2: #fff; }
+.name { font-size: 14.5em; line-height: .9; letter-spacing: -.03em; text-wrap: balance; }
+.pc .c-models { --txt: 74em; }
+.pc .name { font-size: 19.5em; }
+.lanes { display: grid; gap: 2.6em; }
+.pc .lanes { gap: 1.5em; }
+.lane { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 0 2em; }
+.lane b { font: 700 2.9em/1.2 var(--mono); font-stretch: 80%; }
+.lane > span { font: 900 4em/1 var(--serif); font-variation-settings: "SOFT" 100; }
+.pc .lane b { font-size: 3.1em; } .pc .lane > span { font-size: 4.6em; }
+.cells { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(12, 1fr); border-top: .35em solid color-mix(in srgb, currentColor 22%, transparent); margin-top: .7em; }
+.cells i { aspect-ratio: 1; display: grid; place-items: center; }
+.cells i::after { content: ""; width: calc(var(--s) * 90%); aspect-ratio: 1; border-radius: 16%; background: currentColor; }
+.cells i.z::after { width: 9%; border-radius: 50%; opacity: .32; }
+.lane.top { color: var(--cobalt); }
+.axis .cells { border: 0; margin: 0; } .axis em { font: 600 2.5em/1 var(--mono); font-stretch: 80%; font-style: normal; text-align: center; opacity: .75; }
+.on .cells i::after { animation: pop .5s var(--spring) both; animation-delay: var(--d); }
+
+/* 5. l'horloge de 24 heures, midi en haut */
+.c-clock { --bg: var(--encre); --fg: #F3EEFF; --k0: var(--citron); --k1: var(--lilas); --k2: var(--corail); }
+.pc .c-clock { --txt: 80em; }
+.pc .c-clock .art { margin: -5em 0 -3em; height: auto; align-self: stretch; }
+.clock rect { fill: var(--citron); transform-box: fill-box; transform-origin: center; }
+.clock .dim { fill: var(--lilas); opacity: .45; }
+.clock .top rect { fill: var(--corail); }
+.clock .dial { fill: color-mix(in srgb, var(--lilas) 9%, transparent); stroke: color-mix(in srgb, var(--lilas) 35%, transparent); stroke-width: 1; }
+.clock text { font: 600 9.5px var(--mono); font-stretch: 80%; fill: var(--lilas); text-anchor: middle; dominant-baseline: central; }
+.clock .pk { font: 900 22px var(--serif); fill: var(--corail); }
+.clock .hand { transform: rotate(var(--a)); }
+.clock .hand line { stroke: #fff; stroke-width: 2.6; stroke-linecap: round; }
+.clock .hub { fill: #fff; }
+.on .clock rect { animation: pop .45s var(--spring) both; animation-delay: calc(500ms + var(--d)); }
+.on .clock .hand { animation: sweep 1.6s cubic-bezier(.45, 0, .2, 1) both .5s; }
+.on .clock .pk { animation: fade .5s both 2.2s; }
+@keyframes sweep { from { transform: rotate(-360deg); } }
+
+/* 6. les agents, en orbite autour de toi */
+.c-agents { --bg: var(--menthe); --fg: var(--encre); --k0: var(--encre); --f0: var(--menthe); --k1: var(--blanc); --k2: var(--cobalt); --f2: #fff; }
+.orb text { font-family: var(--mono); font-stretch: 75%; font-weight: 700; text-anchor: middle; fill: #fff; }
+.orb .v { font-family: var(--serif); font-weight: 900; }
+.orb .out { fill: var(--encre); paint-order: stroke; stroke: var(--menthe); stroke-width: 5; stroke-linejoin: round; }
+.orb .out.v { font-family: var(--mono); font-weight: 500; }
+.orb .ring { fill: none; stroke: var(--encre); stroke-width: 1; opacity: .28; }
+.pc .c-agents { --txt: 78em; }
+.pc .c-agents .art { margin: -8em -5em -7em 0; height: auto; align-self: stretch; }
+.orb .sun { fill: var(--blanc); } .orb .me { fill: var(--encre); font-size: 12px; dominant-baseline: central; }
+.on .orb .ring { animation: fade .8s both; animation-delay: var(--d); }
+.on .orb .pl { animation: orbit 1s var(--ease) both; animation-delay: var(--d); }
+@keyframes orbit { from { transform: rotate(-80deg) scale(.15); opacity: 0; } }
+.hosts { display: grid; gap: 1.6em; }
+.hosts p { font: 600 2.7em/1.35 var(--mono); font-stretch: 80%; }
+.hosts div { display: flex; height: 5em; border-radius: 99px; overflow: hidden; border: .5em solid var(--encre); background: var(--encre); gap: .5em; }
+.hosts div i { width: var(--w); background: var(--c); }
+
+/* 7. le genre : quatre jauges, celle qui passe son seuil gagne */
+.c-persona { --bg: var(--rose); --fg: var(--encre); --k0: var(--encre); --f0: var(--rose); --k1: var(--blanc); --k2: var(--citron); }
+.seal .disc { fill: var(--encre); }
+.seal .track { fill: none; stroke: #fff; stroke-width: 6; opacity: .09; }
+.seal .arc { fill: none; stroke-width: 6; stroke-linecap: round; }
+.seal .tick { stroke: #fff; stroke-width: 1.6; stroke-linecap: round; }
+.seal .nm { font: italic 900 1px var(--serif); font-variation-settings: "SOFT" 100; fill: var(--citron); text-anchor: middle; transform: rotate(-6deg); }
+.on .seal { animation: seal 1s var(--spring) both .35s; }
+.on .seal .arc { animation: draw 1.2s var(--ease) both; animation-delay: var(--d); }
+.on .seal .nm { animation: name .6s var(--spring) both 1.35s; }
+@keyframes seal { from { transform: scale(0) rotate(-120deg); } }
+@keyframes draw { from { stroke-dashoffset: var(--l); } }
+@keyframes name { from { transform: rotate(-22deg) scale(1.9); opacity: 0; } }
+.traits b { font-size: 5.6em; }
+.traits b i { display: inline-block; width: .42em; height: .42em; margin-right: .3em; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 .14em var(--encre); vertical-align: .16em; }
+.traits .won span { opacity: 1; font-weight: 700; }
+
+/* 8. le récap */
+.c-outro { --bg: var(--encre); --fg: #F3EEFF; --k0: var(--citron); --k1: var(--menthe); --k2: var(--rose); }
+.bento { display: grid; grid-template-columns: 1fr 1fr; gap: 2.2em; }
+.t { border-radius: 3.4em; padding: 3.4em 3.6em; background: var(--c); color: var(--encre); display: flex; flex-direction: column; justify-content: flex-end; gap: 1em; min-width: 0; }
+.t b { font: 900 6.8em/.95 var(--serif); font-variation-settings: "SOFT" 100; letter-spacing: -.03em; }
+.t .n { font-size: 8.4em; }
+.t span { font: 500 2.5em/1.4 var(--mono); font-stretch: 80%; }
+.t-tok { grid-column: 1 / -1; } .t-tok b { font-size: 17em; }
+.t-tok svg { width: 100%; height: 9em; flex: 1; min-height: 9em; margin-bottom: 1.2em; }
+.t-tok svg rect { fill: var(--encre); }
+.on .t { animation: tile .7s var(--spring) both; animation-delay: calc(450ms + var(--i) * 90ms); }
+@keyframes tile { from { transform: translateY(30px) scale(.86) rotate(var(--r, 3deg)); opacity: 0; } }
+.note { font: 400 2.9em/1.4 var(--serif); opacity: .78; text-wrap: pretty; }
+.again { pointer-events: auto; align-self: flex-start; font: 700 3.1em/1 var(--mono); font-stretch: 80%; background: var(--citron); color: var(--encre); border: 0; border-radius: 99px; padding: 1.05em 1.6em; cursor: pointer; }
+.pc .bento { grid-template-columns: repeat(3, 1fr); grid-auto-rows: 1fr; height: 100%; max-height: 84em; }
+.pc .t { padding: 4em; }
+.pc .t-tok { grid-column: span 2; } .pc .t-tok b { font-size: 15em; }
+.pc .note { font-size: 2.8em; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition: none !important; }
+  .bars .now i { animation: none; width: 100%; }
+}
+</style>
+</head>
+<body>
+<main class="story" id="story" aria-roledescription="story">
+  <div class="bars" id="bars" aria-hidden="true"></div>
+  <button class="nav prev" id="prev" aria-label="Carte précédente"></button>
+  <button class="nav next" id="next" aria-label="Carte suivante"></button>
+  <div id="cards"></div>
+  <button class="mode" id="mode" role="switch" aria-checked="false" aria-label="Version PC, en grand écran" title="Version mobile ou version PC">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 17.5h2"/></svg>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20h6M12 16.5V20"/></svg>
+  </button>
+  <p class="pause" aria-hidden="true">En pause</p>
+  <p class="hint" id="hint"></p>
+</main>
+<script>
+const D = /*DATA*/null;
+const nf = new Intl.NumberFormat('fr-FR');
+const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+const MABBR = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+function words(n) {
+  if (n >= 1e9) return [(n / 1e9).toLocaleString('fr-FR', {maximumFractionDigits: 1}), n >= 2e9 ? 'milliards' : 'milliard'];
+  if (n >= 1e6) return [(n / 1e6).toLocaleString('fr-FR', {maximumFractionDigits: 1}), 'millions'];
+  return [nf.format(n), ''];
+}
+const short = n => words(n).join(' ').replace(/milliards?/, 'Md').replace('millions', 'M').trim();
+const pct = x => Math.round(x * 100) + ' %';
+const day = iso => new Date(iso + 'T12:00').toLocaleDateString('fr-FR', {day: 'numeric', month: 'long'});
+const r1 = x => Math.round(x * 10) / 10;
+// la plus petite unité « ronde » (1, 2 ou 5 × 10^k) qui fait tenir `total` en `max` carrés
+function unitFor(total, max) {
+  for (let k = 10 ** Math.floor(Math.log10(Math.max(total / max, 1)));; k *= 10)
+    for (const m of [1, 2, 5]) if (total / (m * k) <= max) return m * k;
+}
+const UNIT = unitFor(D.total, 700);
+
+/* --- typographie --- */
+// la phrase arrive mot par mot, un bloc de couleur par mot, comme un flux de tokens ; les mots restent entiers pour se lire d'un coup d'œil
+function say(text, tag = 'h2', cls = '') {
+  let n = 0;
+  const lines = text.split('\n').map((l, li, all) => `<span class="ln">${l.split(' ').map(w => `<span class="tk k${n % 3}" style="--i:${n++}">${esc(w)}</span>`).join('')}${li === all.length - 1 ? `<i class="caret" style="--i:${n}"></i>` : ''}</span>`);
+  return `<${tag} class="say ${cls}"><span class="sr">${esc(text.replace(/\n/g, ' '))}</span><span aria-hidden="true">${lines.join('')}</span></${tag}>`;
+}
+const glyphs = s => [...String(s)].map((c, i) => `<span style="--i:${i}">${esc(c)}</span>`).join('');
+function odometer(str) { // chaque chiffre est une colonne qui défile jusqu'à sa valeur
+  let j = 0;
+  return [...str].map(ch => {
+    if (!/\d/.test(ch)) return `<span>${ch}</span>`;
+    const n = 10 * ++j + +ch;
+    return `<span class="col"><i style="--n:${n}">${Array.from({length: n + 1}, (_, i) => `<b>${i % 10}</b>`).join('')}</i></span>`;
+  }).join('');
+}
+const facts = (rows, cls = '', t = 900) => `<ul class="facts after in ${cls}" style="--t:${t}">${rows.map(([b, s, c]) => `<li class="${c || ''}"><b>${b}</b><span>${s}</span></li>`).join('')}</ul>`;
+
+/* --- illustrations, toutes calculées depuis les données --- */
+function calendar(cols) {
+  // douze petits mois : un carré par jour, dont la surface suit les tokens
+  const C = 13, MW = 7 * C, MH = 16 + 6 * C, GX = 15, GY = 9;
+  const W = cols * MW + (cols - 1) * GX, H = (12 / cols) * (MH + GY) - GY;
+  const max = Math.max(...Object.values(D.days).map(v => v[0]), 1), keys = Object.keys(D.days).sort();
+  let run = [], best = [];
+  keys.forEach((k, i) => { run = i && Date.parse(k) - Date.parse(keys[i - 1]) === 864e5 ? [...run, k] : [k]; if (run.length > best.length) best = run; });
+  const streak = new Set(best), segs = {};
+  let out = '', halo = '', n = 0;
+  for (let m = 0; m < 12; m++) {
+    const ox = (m % cols) * (MW + GX), oy = Math.floor(m / cols) * (MH + GY), off = (new Date(D.year, m, 1).getDay() + 6) % 7;
+    out += `<text x="${ox + 1.5}" y="${oy + 8}">${MABBR[m]}</text>`;
+    for (let d = 1; d <= new Date(D.year, m + 1, 0).getDate(); d++, n++) {
+      const iso = `${D.year}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`, v = D.days[iso];
+      const k = d - 1 + off, row = Math.floor(k / 7), cx = ox + (k % 7) * C + C / 2, cy = oy + 16 + row * C + C / 2;
+      const s = v ? r1(4.4 + 7.6 * Math.sqrt(v[0] / max)) : 2.4, rec = iso === D.record[0];
+      if (streak.has(iso)) (segs[m + '-' + row] ??= [cx, cx, cy])[1] = cx;
+      if (rec) halo = `<circle class="halo" cx="${cx}" cy="${cy}" r="10.5"/>`;
+      out += `<rect class="${!v ? 'zero' : rec ? 'rec' : v[1] > .5 ? 'est' : ''}" x="${r1(cx - s / 2)}" y="${r1(cy - s / 2)}" width="${s}" height="${s}" rx="${r1(s * .26)}" style="--d:${n * 4}ms"/>`;
+    }
+  }
+  const runs = Object.values(segs).map(([a, b, y]) => `<rect class="run" x="${a - C / 2 + .7}" y="${y - C / 2 + .7}" width="${b - a + C - 1.4}" height="${C - 1.4}" rx="${C / 2 - .7}"/>`).join('');
+  return `<svg class="cal" viewBox="-3 0 ${W + 6} ${H}" role="img" aria-label="Calendrier de l'année, un carré par jour, plus gros quand tes modèles ont beaucoup travaillé">${runs}${out}${halo}</svg>`;
+}
+
+function wall(cols, fs) {
+  // tout ce qui a été traité, en carrés de UNIT tokens : relu depuis le cache, lu pour la première fois, écrit
+  const N = Math.max(Math.round(D.total / UNIT), 1), outN = D.output / UNIT, nOut = Math.max(Math.ceil(outN), 1);
+  cols = [0, -1, 1, -2, 2].map(d => cols + d).find(c => N % c === 0 || N % c >= c * .45) || cols; // pas de dernière ligne presque vide
+  const nCache = Math.min(Math.round(D.cache * D.total / UNIT), N - nOut), S = 10, P = 12, rows = Math.ceil(N / cols);
+  let out = '', last;
+  for (let i = 0; i < N; i++) {
+    const x = (i % cols) * P, y = Math.floor(i / cols) * P, o = i >= N - nOut;
+    const w = o && i === N - 1 ? r1(Math.max(S * (outN - nOut + 1), 2.5)) : S; // le dernier carré écrit n'est rempli qu'en proportion
+    out += `<rect class="${o ? 'o' : i >= nCache ? 'f' : ''}" x="${x}" y="${y}" width="${w}" height="${S}" rx="2" style="--d:${Math.round(i * 1700 / N)}ms"/>`;
+    if (i === N - 1) last = [x + w / 2 - (nOut - 1) * P / 2, y + S];
+  }
+  const W = cols * P - 2, H = rows * P - 2, note = `tout ce qu'ils ont écrit : ${nf.format(D.novels)} romans`, tx = Math.min(Math.max(last[0] + fs * .45, note.length * fs * .5), W);
+  return `<svg class="wall" style="--fs:${fs}px" viewBox="0 -1 ${W} ${H + fs * 2.3}" role="img" aria-label="${nf.format(N)} carrés de ${short(UNIT)} de tokens, presque tous relus depuis le cache">${out}
+    <g class="call"><path d="M${last[0]} ${last[1] + 3}v${fs * .95}"/><text x="${tx}" y="${last[1] + fs * 2}">${note}</text></g></svg>`;
+}
+
+function months(pc, tot, best) {
+  const bw = pc ? 6 : 4, S = 10, P = 12, CG = pc ? 14 : 8, colW = bw * P - 2, W = 12 * colW + 11 * CG, fs = pc ? 12 : 20;
+  const n = D.months.map(m => m.map(v => Math.round(v / UNIT))), rows = Math.max(...n.map(q => Math.ceil((q[0] + q[1] + q[2]) / bw)), 1);
+  const ts = fs * 1.35, base = ts * 2.4 + rows * P, label = short(tot[best]), tw = label.length * ts * .55 + ts * 1.3;
+  let out = `<line x1="0" x2="${W}" y1="${base + 1.5}" y2="${base + 1.5}"/>`;
+  n.forEach((q, i) => {
+    const x0 = i * (colW + CG); let k = 0;
+    q.forEach((c, qi) => { for (let j = 0; j < c; j++, k++) {
+      const row = Math.floor(k / bw), e = qi === 2 ? .75 : 0;
+      out += `<rect class="q${qi}" x="${x0 + (k % bw) * P + e}" y="${base - (row + 1) * P + 2 + e}" width="${S - 2 * e}" height="${S - 2 * e}" rx="2" style="--d:${i * 45 + row * 17}ms"/>`;
+    } });
+    out += `<text class="ml${i === best ? ' hot' : ''}" x="${x0 + colW / 2}" y="${base + fs * 1.35}" font-size="${fs}">${pc ? MABBR[i] : MABBR[i][0].toUpperCase()}</text>`;
+    if (i === best) { const x = Math.min(Math.max(x0 + colW / 2 - tw / 2, 0), W - tw), y = base - Math.ceil(k / bw) * P - ts * 2.1;
+      out += `<g class="tag"><rect x="${x}" y="${y}" width="${tw}" height="${ts * 1.7}" rx="${ts * .85}"/><text x="${x + tw / 2}" y="${y + ts * 1.2}" font-size="${ts}">${label}</text></g>`; }
+  });
+  return `<svg class="mon" viewBox="0 0 ${W} ${base + fs * 1.8}" role="img" aria-label="Tes tokens mois par mois, record en ${MONTHS[best]}">${out}</svg>`;
+}
+
+function lanes(mm) {
+  const max = Math.max(...mm.flat(), 1);
+  const rows = D.models.map((m, r) => `<div class="lane${r ? '' : ' top'}"><b>${esc(m[0])}</b><span>${short(m[1])}</span><div class="cells">${
+    (mm[r] || []).map((v, c) => `<i${v ? '' : ' class="z"'} style="--s:${v ? Math.max(.13, Math.sqrt(v / max)).toFixed(3) : 0};--d:${550 + c * 95 + r * 45}ms"></i>`).join('')}</div></div>`).join('');
+  return `<div class="lanes in" style="--t:500" role="img" aria-label="Tes modèles mois par mois : chaque carré a la taille des tokens du mois">${rows}
+    <div class="lane axis" aria-hidden="true"><div class="cells">${MABBR.map(m => `<em>${m[0].toUpperCase()}</em>`).join('')}</div></div></div>`;
+}
+
+function clock() {
+  // 24 rayons, midi en haut ; un carré vaut `unit` prompts
+  const max = Math.max(...D.hours, 1), unit = unitFor(max, 14), R0 = 54, S = 7.4, P = 10, peak = D.peak ?? 12;
+  const ang = h => ((h - 12) * 15 + 360) % 360, pa = ang(peak);
+  let g = '', x0 = -R0, x1 = R0, y0 = -R0, y1 = R0, pk = '';
+  D.hours.forEach((v, h) => {
+    const n = Math.round(v / unit), a = ang(h), len = R0 + Math.max(n, 1) * P + 4, rad = a * Math.PI / 180, x = len * Math.sin(rad), y = -len * Math.cos(rad);
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    let r = '';
+    for (let i = 0; i < Math.max(n, 1); i++) r += `<rect${n ? '' : ' class="dim"'} x="${-S / 2}" y="${-(R0 + (i + 1) * P) + P - S}" width="${S}" height="${S}" rx="1.8" style="--d:${Math.round(a / (360 + pa) * 1500 + i * 28)}ms"/>`;
+    g += `<g${h === peak ? ' class="top"' : ''} transform="rotate(${a})">${r}</g>`;
+    if (h === peak) { const px = (len + 16) * Math.sin(rad), py = -(len + 16) * Math.cos(rad);
+      pk = `<text class="pk" x="${r1(px)}" y="${r1(py)}">${h} h</text>`;
+      x0 = Math.min(x0, px - 24); x1 = Math.max(x1, px + 24); y0 = Math.min(y0, py - 12); y1 = Math.max(y1, py + 12); }
+  });
+  const labels = [12, 18, 0, 6].map(h => { const rad = ang(h) * Math.PI / 180; return `<text x="${r1((R0 - 15) * Math.sin(rad))}" y="${r1(-(R0 - 13) * Math.cos(rad))}">${h} h</text>`; }).join('');
+  return {unit, svg: `<svg class="clock" viewBox="${r1(x0 - 6)} ${r1(y0 - 6)} ${r1(x1 - x0 + 12)} ${r1(y1 - y0 + 12)}" role="img" aria-label="Tes prompts heure par heure, pic à ${peak} h">
+    <circle class="dial" r="${R0 - 3}"/>${g}${labels}${pk}<g class="hand" style="--a:${pa}deg"><line y1="0" y2="${-(R0 - 27)}"/></g><circle class="hub" r="4.5"/></svg>`};
+}
+
+function orbits() {
+  // toi au centre, chaque agent sur son orbite ; la surface du disque suit ses tokens
+  const items = D.tools.filter(t => t[1] > 0), max = items[0]?.[1] || 1, P = [];
+  const ANG = [200, 20, 285, 105, 335, 160, 245, 60], FILL = ['encre', 'cobalt', 'corail'];
+  let R = 0;
+  items.forEach(([name, v], i) => {
+    const r = Math.max(7, 68 * Math.sqrt(v / max)), a = ANG[i % 8] * Math.PI / 180;
+    // ponytail: on écarte l'orbite jusqu'à ne toucher personne, suffisant pour huit agents
+    for (R = Math.max(R + 16, r + 32);; R += 4) {
+      const x = R * Math.cos(a), y = R * Math.sin(a);
+      if (P.every(p => Math.hypot(p.x - x, p.y - y) >= p.r + r + 14)) { P.push({x, y, r, R, name, v, i}); break; }
+    }
+  });
+  let x0 = -30, x1 = 30, y0 = -30, y1 = 30, g = '', rings = '';
+  const grow = (a, b, c, d) => { x0 = Math.min(x0, a); x1 = Math.max(x1, b); y0 = Math.min(y0, c); y1 = Math.max(y1, d); };
+  P.forEach(p => {
+    const mid = p.name.lastIndexOf(' ', Math.ceil(p.name.length / 2) + 2), lines = p.name.length > 12 && mid > 0 ? [p.name.slice(0, mid), p.name.slice(mid + 1)] : [p.name];
+    const len = Math.max(...lines.map(l => l.length)), val = short(p.v);
+    let t;
+    if (p.r > 30) {
+      const fs = Math.min(15, 1.72 * p.r / (len * .62)), vs = Math.min(p.r * .42, 26), y = p.y - (lines.length * fs * 1.15 + vs) / 2 + fs * .85;
+      t = lines.map((l, k) => `<text x="${r1(p.x)}" y="${r1(y + k * fs * 1.15)}" font-size="${r1(fs)}">${esc(l)}</text>`).join('')
+        + `<text class="v" x="${r1(p.x)}" y="${r1(y + (lines.length - 1) * fs * 1.15 + vs * .98)}" font-size="${r1(vs)}">${val}</text>`;
+      grow(p.x - p.r, p.x + p.r, p.y - p.r, p.y + p.r);
+    } else {
+      const ny = p.y < 0 ? p.y - p.r - 22 : p.y + p.r + 17, w = Math.max(p.name.length, val.length) * 3.6;
+      t = `<text class="out" x="${r1(p.x)}" y="${r1(ny)}" font-size="13">${esc(p.name)}</text><text class="out v" x="${r1(p.x)}" y="${r1(ny + 14)}" font-size="11.5">${val}</text>`;
+      grow(p.x - w, p.x + w, Math.min(ny - 12, p.y - p.r), Math.max(ny + 18, p.y + p.r));
+    }
+    rings += `<circle class="ring" r="${p.R}" style="--d:${250 + p.i * 90}ms"/>`;
+    g += `<g class="pl" style="--d:${550 + p.i * 140}ms"><circle cx="${r1(p.x)}" cy="${r1(p.y)}" r="${r1(p.r)}" fill="var(--${FILL[p.i % 3]})"/>${t}</g>`;
+  });
+  return `<svg class="orb" viewBox="${r1(x0 - 8)} ${r1(y0 - 8)} ${r1(x1 - x0 + 16)} ${r1(y1 - y0 + 16)}" role="img" aria-label="Tes agents en orbite, à la taille de leurs tokens">
+    ${rings}<circle class="sun" r="17"/><text class="me">toi</text>${g}</svg>`;
+}
+
+function seal(name, traits) {
+  let rings = '';
+  traits.forEach((t, i) => {
+    const r = 91 - i * 9.5, L = 2 * Math.PI * r, len = r1(Math.max(t.v, .003) * L);
+    rings += `<circle class="track" r="${r}"/><circle class="arc" r="${r}" stroke="${t.c}" stroke-dasharray="${len} ${r1(L)}" style="--l:${len};--d:${850 + i * 150}ms" transform="rotate(-90)"/>
+      <line class="tick" y1="${-r - 4.4}" y2="${-r + 4.4}" transform="rotate(${t.th * 360})"/>`;
+  });
+  const lines = name.split(' '), fs = Math.min(27, 98 / (Math.max(...lines.map(l => l.length)) * .55)), lh = fs * .95;
+  return `<svg class="seal" viewBox="-100 -100 200 200" role="img" aria-label="${esc(name)} : quatre jauges, celle qui dépasse son seuil donne ton genre">
+    <circle class="disc" r="99.5"/>${rings}<text class="nm" y="${r1(fs * .33 - (lines.length - 1) * lh / 2)}" style="font-size:${r1(fs)}px">${lines.map((l, k) => `<tspan x="0" dy="${k ? r1(lh) : 0}">${esc(l)}</tspan>`).join('')}</text></svg>`;
+}
+
+function yearStrip() { // l'année en un trait : une barre par jour
+  const max = Math.max(...Object.values(D.days).map(v => v[0]), 1), t0 = Date.UTC(D.year, 0, 1);
+  const bars = Object.entries(D.days).map(([k, v]) => { const h = r1(1 + 39 * Math.sqrt(v[0] / max)); return `<rect x="${Math.round((Date.parse(k) - t0) / 864e5)}" y="${40 - h}" width=".72" height="${h}"/>`; }).join('');
+  return `<svg viewBox="0 0 366 40" preserveAspectRatio="none" aria-hidden="true">${bars}</svg>`;
+}
+
+/* --- les cartes : même contenu dans les deux modes, illustrations recalculées pour la largeur --- */
+function cards(pc, tall) {
+  const [tn, tw] = words(D.total), firstDay = D.first ? day(D.first) : '1er janvier';
+  const tot = D.months.map(m => m[0] + m[1] + m[2]), best = tot.indexOf(Math.max(...tot));
+  const mm = D.model_months || [], top = D.models[0], since = (mm[0] || []).findIndex(v => v > 0);
+  const sub = (D.tools.find(t => t[0] === 'Sous-agents Claude')?.[1] || 0) / (D.total || 1);
+  const years = Math.round(D.total * .75 / 250 / 60 / 24 / 365.25); // ponytail: 0,75 mot par token, 250 mots par minute, ordre de grandeur
+  const peak = D.peak ?? 12, lunch = [12, 13, 14].find(h => D.hours[h] < .35 * (D.hours[h - 1] + D.hours[h + 1]) / 2);
+  const ck = clock(), hostTot = D.hosts.reduce((s, h) => s + h[1], 0) || 1, hc = ['cobalt', 'corail', 'blanc', 'citron', 'rose'];
+  const traits = [
+    {v: D.cache, th: .9, c: 'var(--citron)', who: 'Cache Wizard', what: 'relus depuis le cache'},
+    {v: sub, th: .4, c: 'var(--menthe)', who: "Chef d'orchestre", what: 'passés par des sous-agents'},
+    {v: D.weekend, th: .25, c: 'var(--rose)', who: 'Weekend Warrior', what: 'de tes prompts le week-end'},
+    {v: D.night, th: .15, c: 'var(--lilas)', who: 'Night Shipper', what: 'de tes prompts entre minuit et 6 h'},
+  ];
+  return [
+    ['c-intro', `<div class="txt">${say("Ton année\navec l'IA.", 'h1')}
+      <div class="hero yr rise" role="img" aria-label="${D.year}">${glyphs(D.year)}</div>
+      <p class="lead in" style="--t:700"><b>${D.active} jours actifs</b> depuis le ${firstDay}. Un carré par jour : plus il est gros, plus tes modèles ont travaillé.</p></div>
+      <div class="art">${calendar(pc ? 6 : tall ? 3 : 4)}
+      <ul class="key in" style="--t:2200"><li><i style="--c:var(--citron)"></i>mesuré</li><li><i class="est"></i>estimé</li>
+        ${D.record[0] ? `<li><i style="--c:var(--corail)"></i>ton record : ${short(D.record[1])} le ${day(D.record[0])}</li>` : ''}<li><i class="run"></i>ta plus longue série : ${D.streak} jours</li></ul></div>`],
+    ['c-total', `<div class="txt"><p class="lead in" style="--t:150">Cette année, tes modèles ont traité</p>
+      <div class="hero odo" role="img" aria-label="${tn}"><span class="in" style="--t:250;display:flex;align-items:flex-end">${odometer(tn)}</span></div>
+      ${say(`${tw ? tw + ' de ' : ''}tokens.`)}
+      ${facts([[nf.format(D.cost) + ' $', "la note, au tarif de l'API"], [nf.format(years) + (years > 1 ? ' ans' : ' an'), 'pour tout lire toi-même, sans dormir']], '', 2500)}</div>
+      <div class="art">${wall(pc ? 26 : 30, pc ? 9.5 : 12.5)}
+      <ul class="key in" style="--t:2300"><li><i></i>relu depuis le cache</li><li><i style="--c:var(--cobalt)"></i>lu pour la première fois</li><li><i style="--c:var(--corail)"></i>écrit</li><li class="unit">Un carré = ${words(UNIT).join(' ')} de tokens</li></ul></div>`],
+    [`c-months${best < 6 ? ' flip' : ''}`, `<div class="txt">${say(`${MONTHS[best][0].toUpperCase() + MONTHS[best].slice(1)} a\ntout explosé.`)}
+      <p class="lead in" style="--t:800"><b>${short(tot[best])}</b> de tokens en un seul mois, soit ${pct(tot[best] / (D.total || 1))} de ton année.</p></div>
+      <div class="art">${months(pc, tot, best)}
+      <ul class="key in" style="--t:2000"><li><i></i>mesuré dans les logs</li><li><i class="q1"></i>reconstitué depuis /stats</li><li><i class="q2"></i>estimé d'après tes prompts</li></ul></div>`],
+    ['c-models', `<div class="txt">${say("Ton modèle\nde l'année", 'h2', 's')}
+      <p class="hero name in" style="--t:550">${esc(top?.[0] ?? '—')}</p>
+      <p class="lead in" style="--t:900">${since > 0 ? `Arrivé en ${MONTHS[since]}, il a déjà pris <b>${pct((top?.[1] || 0) / (D.total || 1))}</b> de tous tes tokens.` : `<b>${pct((top?.[1] || 0) / (D.total || 1))}</b> de tous tes tokens sont passés par lui.`}</p></div>
+      <div class="art">${lanes(mm)}</div>`],
+    ['c-clock', `<div class="txt">${say(`Tu es au sommet\nà ${peak}\u00a0h.`)}
+      <p class="lead in" style="--t:900"><b>${nf.format(D.hours[peak])}</b> prompts envoyés entre ${peak} h et ${peak + 1} h sur l'année.${lunch ? ` Seul creux de la journée : ${lunch} h, l'heure du déjeuner.` : ''}</p>
+      ${facts([[nf.format(D.prompts), 'prompts envoyés'], [nf.format(D.sessions), 'sessions ouvertes'], [pct(D.night), 'de tes prompts entre minuit et 6 h'], [pct(D.weekend), 'de tes prompts le week-end']], '', 2100)}</div>
+      <div class="art">${ck.svg}<ul class="key in" style="--t:2000"><li class="unit">Un carré = ${nf.format(ck.unit)} prompts</li></ul></div>`],
+    ['c-agents', `<div class="txt">${say("Ton équipe\nd'agents.")}
+      <p class="lead in" style="--t:800">${sub > .01 ? `<b>${pct(sub)}</b> de tes tokens sont passés par des sous-agents, lancés par Claude Code.` : `${D.tools.filter(t => t[1] > 0).length} agents ont travaillé pour toi cette année.`}</p>
+      <div class="hosts after in" style="--t:1900">${D.hosts.length > 1
+        ? `<p>Réparti sur ${D.hosts.length} machines</p><div>${D.hosts.map((h, i) => `<i style="--w:${h[1] / hostTot * 100}%;--c:var(--${hc[i % 5]})"></i>`).join('')}</div>
+           <ul class="key">${D.hosts.map((h, i) => `<li><i style="--c:var(--${hc[i % 5]})"></i>${esc(h[0])}, ${short(h[1])}</li>`).join('')}</ul>`
+        : `<p>Tout vient d'une seule machine : ${esc(D.hosts[0]?.[0] ?? '—')}</p>`}</div></div>
+      <div class="art">${orbits()}</div>`],
+    ['c-persona', `<div class="txt">${say("Ton genre\nde l'année")}
+      <p class="lead after in" style="--t:1700">${esc(D.persona[1])}</p>
+      ${facts(traits.map(t => [`<i style="--c:${t.c}"></i>${pct(t.v)}`, `${t.what}. ${esc(t.who)} dès ${pct(t.th)}.`, t.who === D.persona[0] ? 'won' : '']), 'traits', 1900)}</div>
+      <div class="art">${seal(D.persona[0], traits)}</div>`],
+    ['c-outro', `<div class="txt">${say(`${D.year},\nen résumé.`)}
+      <p class="note after in" style="--t:1300">Mesuré dans les logs : ${short(D.quality[0])}. Reconstitué depuis /stats, que Claude Code garde après avoir purgé ses logs : ${short(D.quality[1])}. Estimé, pour les jours où il ne reste que tes prompts et pour les exports de chats : ${short(D.quality[2])}. Généré en local le ${D.generated}.</p>
+      <button class="again after in" style="--t:1500" id="again">Revoir depuis le début</button></div>
+      <div class="art"><div class="bento">
+        <div class="t t-tok" style="--c:var(--citron);--i:0;--r:-3deg">${yearStrip()}<b>${short(D.total)}</b><span>de tokens, soit ${nf.format(D.cost)} $ au tarif de l'API</span></div>
+        <div class="t" style="--c:var(--lilas);--i:1"><b>${esc(top?.[0] ?? '—')}</b><span>ton modèle de l'année</span></div>
+        <div class="t" style="--c:var(--rose);--i:2;--r:-4deg"><b>${esc(D.persona[0])}</b><span>ton genre</span></div>
+        <div class="t" style="--c:var(--menthe);--i:3;--r:-2deg"><b class="n">${D.active}</b><span>jours actifs, dont ${D.streak} d'affilée</span></div>
+        <div class="t" style="--c:var(--cobalt);--i:4;color:#fff"><b class="n">${nf.format(D.prompts)}</b><span>prompts en ${nf.format(D.sessions)} sessions</span></div>
+      </div></div>`],
+  ];
+}
+
+/* --- lecteur de story --- */
+const $ = id => document.getElementById(id);
+const story = $('story'), root = $('cards'), barsEl = $('bars'), modeBtn = $('mode');
+const calm = matchMedia('(prefers-reduced-motion: reduce)'), DUR = 9000, KEY = 'ai-wrapped-mode';
+const store = { get() { try { return localStorage.getItem(KEY); } catch { return null; } }, set(v) { try { localStorage.setItem(KEY, v); } catch {} } };
+const autoMode = () => innerWidth >= 1000 && innerWidth / innerHeight >= 1.25 ? 'pc' : 'mobile';
+const isTall = () => story.clientHeight / story.clientWidth > 2; // téléphone élancé : le calendrier passe sur trois colonnes
+let mode = store.get() || autoMode(), els = [], bars = [], cur = -1, timer = null, left = DUR, started = 0, held = 0, downAt = 0, wasTall = false;
+
+function build() {
+  document.body.className = mode; // avant de mesurer : la forme de la scène en dépend
+  const pc = mode === 'pc', list = cards(pc, isTall());
+  modeBtn.setAttribute('aria-checked', pc);
+  root.innerHTML = list.map(([c, h], i) => `<section class="card ${c}" role="group" aria-roledescription="carte" aria-label="${i + 1} sur ${list.length}">${h}</section>`).join('');
+  barsEl.innerHTML = list.map(() => '<span><i></i></span>').join('');
+  els = [...root.children]; bars = [...barsEl.children]; wasTall = isTall();
+  $('again').addEventListener('click', () => { cur = -1; go(0); });
+  $('hint').textContent = pc ? 'Flèches ← → ou clic pour naviguer, clic maintenu pour mettre en pause' : 'Touche pour avancer, maintiens pour la pause';
+}
+
+function go(i) {
+  i = Math.max(0, Math.min(els.length - 1, i));
+  if (i === cur) return;
+  const back = i < cur;
+  els.forEach((el, k) => { el.classList.toggle('was', k === cur); el.classList.remove('on', 'back'); });
+  cur = i;
+  void els[i].offsetWidth; // relance les animations si on revient sur la même carte
+  els[i].classList.add('on'); els[i].classList.toggle('back', back);
+  bars.forEach((b, k) => { b.className = k < i ? 'done' : k === i ? 'now' : ''; });
+  const cs = getComputedStyle(els[i]), bg = cs.getPropertyValue('--bg');
+  document.body.style.setProperty('--bg', bg);
+  story.style.setProperty('--cardbg', bg);
+  story.style.color = cs.getPropertyValue('--fg');
+  if (i > 0) $('hint').hidden = true;
+  clearTimeout(timer); timer = null;
+  story.classList.remove('paused');
+  left = DUR; started = performance.now();
+  story.style.setProperty('--dur', DUR + 'ms');
+  if (i < els.length - 1 && !calm.matches) timer = setTimeout(() => go(cur + 1), DUR);
+}
+
+// maintenir appuyé = pause, comme sur les stories ; l'onglet caché met aussi en pause
+function pause() {
+  if (story.classList.contains('paused')) return;
+  clearTimeout(timer); left -= performance.now() - started; story.classList.add('paused');
+}
+function resume() {
+  if (!story.classList.contains('paused')) return;
+  story.classList.remove('paused'); started = performance.now();
+  if (timer !== null && cur < els.length - 1) timer = setTimeout(() => go(cur + 1), Math.max(left, 0));
+}
+story.addEventListener('pointerdown', e => {
+  if (e.target.closest('.again, .mode')) return;
+  downAt = performance.now(); held = setTimeout(pause, 220);
+});
+addEventListener('pointerup', () => { clearTimeout(held); resume(); });
+addEventListener('pointercancel', () => { clearTimeout(held); resume(); });
+document.addEventListener('visibilitychange', () => document.hidden ? pause() : resume());
+const tap = d => e => { if (e.detail === 0 || performance.now() - downAt < 220) go(cur + d); };
+$('next').addEventListener('click', tap(1));
+$('prev').addEventListener('click', tap(-1));
+addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight' || (e.key === ' ' && !e.target.closest('.mode, .again'))) { e.preventDefault(); go(cur + 1); }
+  if (e.key === 'ArrowLeft') go(cur - 1);
+});
+
+// interrupteur mobile / PC : reconstruit les cartes à la bonne largeur et reste sur la carte en cours
+function setMode(m, keep) {
+  mode = m; if (keep) store.set(m);
+  const i = Math.max(cur, 0), hid = $('hint').hidden;
+  build(); cur = -1; go(i); $('hint').hidden = hid || i > 0;
+}
+modeBtn.addEventListener('click', () => setMode(mode === 'pc' ? 'mobile' : 'pc', true));
+addEventListener('resize', () => {
+  if (!store.get() && autoMode() !== mode) setMode(autoMode());
+  else if (isTall() !== wasTall) setMode(mode);
+});
+
+document.title = `Mon année IA ${D.year}`;
+build();
+go(0);
+</script>
+</body>
+</html>

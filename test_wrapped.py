@@ -46,6 +46,34 @@ class T(unittest.TestCase):
         self.assertEqual(sorted(map(tuple, w.keep_best(first, later))),
                          [('2026-11-02', 'Claude Code', 'm', 1, 0, 9, 1, 1, 'm'), ('2026-12-03', 'Claude Code', 'm', 1, 0, 1, 1, 1, 'm')])
 
+    def test_omp_sessions(self):
+        u = lambda i, o, cr, cw: {'input': i, 'output': o, 'cacheRead': cr, 'cacheWrite': cw}
+        main = [{'type': 'session', 'timestamp': '2026-03-02T09:00:00Z'},
+                {'type': 'message', 'id': 'a', 'timestamp': '2026-03-02T09:00:01Z', 'message': {'role': 'user', 'content': 'x'}},
+                {'type': 'message', 'id': 'b', 'timestamp': '2026-03-02T09:00:05Z',
+                 'message': {'role': 'assistant', 'model': 'claude-opus-5-5', 'usage': u(1, 2, 3, 4)}},
+                {'type': 'model_usage', 'id': 'c', 'timestamp': '2026-03-02T09:00:06Z', 'model': 'claude-haiku-5-5', 'usage': u(10, 1, 0, 0)}]
+        sub = [{'type': 'message', 'id': 'b', 'timestamp': '2026-03-02T09:01:00Z',
+                'message': {'role': 'assistant', 'model': 'claude-sonnet-5-5', 'usage': u(5, 5, 0, 0)}},
+               {'type': 'message', 'id': 'u', 'timestamp': '2026-03-02T09:01:00Z', 'message': {'role': 'user', 'content': 'y'}}]
+        with tempfile.TemporaryDirectory() as d:
+            proj = Path(d) / '.omp' / 'agent' / 'sessions' / '-proj'
+            (proj / 's1').mkdir(parents=True)
+            (proj / 's1.jsonl').write_text('\n'.join(map(json.dumps, main)))
+            (proj / 's1' / 'Task.jsonl').write_text('\n'.join(map(json.dumps, sub)))
+            home, w.up.HOME = w.up.HOME, Path(d)
+            try:
+                agg = w.RowAgg(2026)
+                self.assertEqual(w.up.pi_agents(agg), 2)
+                prompts, _, sessions = w.pi_activity(2026)
+            finally:
+                w.up.HOME = home
+        self.assertEqual({k: v[:4] for k, v in agg.rows.items()}, {
+            ('2026-03-02', 'omp', 'claude-opus-5-5'): [1, 4, 3, 2],
+            ('2026-03-02', 'omp', 'claude-haiku-5-5'): [10, 0, 0, 1],
+            ('2026-03-02', 'Sous-agents omp', 'claude-sonnet-5-5'): [5, 0, 0, 5]})
+        self.assertEqual((dict(prompts), sessions), ({'2026-03-02': 1}, 1))  # prompts des sous-agents ignorés
+
     def test_pretty(self):
         self.assertEqual(w.pretty('claude-opus-4-5-20251101'), 'Claude Opus 4.5')
         self.assertEqual(w.pretty('gpt-5.6-terra'), 'GPT-5.6 Terra')

@@ -489,7 +489,7 @@ function cards(pc, tall) {
   const [tn, tw] = words(D.total), firstDay = D.first ? day(D.first) : '1er janvier';
   const tot = D.months.map(m => m[0] + m[1] + m[2]), best = tot.indexOf(Math.max(...tot));
   const mm = D.model_months || [], top = D.models[0], since = (mm[0] || []).findIndex(v => v > 0);
-  const sub = (D.tools.find(t => t[0] === 'Sous-agents Claude')?.[1] || 0) / (D.total || 1);
+  const sub = D.tools.filter(t => t[0].startsWith('Sous-agents')).reduce((a, t) => a + t[1], 0) / (D.total || 1);
   const years = Math.round(D.total * .75 / 250 / 60 / 24 / 365.25); // ponytail: 0,75 mot par token, 250 mots par minute, ordre de grandeur
   const peak = D.peak ?? 12, lunch = [12, 13, 14].find(h => D.hours[h] < .35 * (D.hours[h - 1] + D.hours[h + 1]) / 2);
   const ck = clock(), hostTot = D.hosts.reduce((s, h) => s + h[1], 0) || 1, hc = ['cobalt', 'corail', 'blanc', 'citron', 'rose'];
@@ -525,7 +525,7 @@ function cards(pc, tall) {
       ${facts([[nf.format(D.prompts), 'prompts envoyés'], [nf.format(D.sessions), 'sessions ouvertes'], [pct(D.night), 'de tes prompts entre minuit et 6 h'], [pct(D.weekend), 'de tes prompts le week-end']], '', 2100)}</div>
       <div class="art">${ck.svg}<ul class="key in" style="--t:2000"><li class="unit">Un carré = ${nf.format(ck.unit)} prompts</li></ul></div>`],
     ['c-agents', `<div class="txt">${say("Ton équipe\nd'agents.")}
-      <p class="lead in" style="--t:800">${sub > .01 ? `<b>${pct(sub)}</b> de tes tokens sont passés par des sous-agents, lancés par Claude Code.` : `${D.tools.filter(t => t[1] > 0).length} agents ont travaillé pour toi cette année.`}</p>
+      <p class="lead in" style="--t:800">${sub > .01 ? `<b>${pct(sub)}</b> de tes tokens sont passés par des sous-agents.` : `${D.tools.filter(t => t[1] > 0).length} agents ont travaillé pour toi cette année.`}</p>
       <div class="hosts after in" style="--t:1900">${D.hosts.length > 1
         ? `<p>Réparti sur ${D.hosts.length} machines</p><div>${D.hosts.map((h, i) => `<i style="--w:${h[1] / hostTot * 100}%;--c:var(--${hc[i % 5]})"></i>`).join('')}</div>
            <ul class="key">${D.hosts.map((h, i) => `<li><i style="--c:var(--${hc[i % 5]})"></i>${esc(h[0])}, ${short(h[1])}</li>`).join('')}</ul>`

@@ -107,6 +107,31 @@ def history_activity(year):
     return prompts, hours, len(set().union(*sessions.values()))
 
 
+def pi_activity(year):
+    """omp / pi : un prompt = un message utilisateur d'une session principale. On ne lit que l'heure."""
+    prompts, hours, sessions = Counter(), Counter(), 0
+    for path, _, sub in up.pi_roots():
+        if sub:
+            continue
+        seen = False
+        for line in up.read_lines(path):
+            if b'"role":"user"' not in line.replace(b' ', b''):
+                continue
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            ts = up.parse_ts(d.get('timestamp'))
+            if d.get('type') != 'message' or (d.get('message') or {}).get('role') != 'user' or not ts or ts.year != year:
+                continue
+            local = ts.astimezone()
+            prompts[local.strftime('%Y-%m-%d')] += 1
+            hours[local.hour] += 1
+            seen = True
+        sessions += seen
+    return prompts, hours, sessions
+
+
 def cmd_collect(a):
     agg = RowAgg(a.year)
     for name, fn in up.PROVIDERS:
@@ -117,9 +142,14 @@ def cmd_collect(a):
             print(f'  {name:20} erreur : {e}', file=sys.stderr)
     rows = [[d, t, m, *v, 'm'] for (d, t, m), v in agg.rows.items()]
     rec = stats_cache_rows(a.year, {r[0] for r in rows if r[1] in CLAUDE_TOOLS})
-    prompts, hours, sessions = history_activity(a.year)
+    claude_prompts, hours, sessions = history_activity(a.year)
+    pi_prompts, pi_hours, pi_sessions = pi_activity(a.year)
+    prompts = claude_prompts + pi_prompts
+    hours += pi_hours
+    sessions += pi_sessions
     print(f'  {"stats-cache Claude":20} {len(rec):>6} jours×modèles reconstitués', file=sys.stderr)
-    print(f'  {"history Claude":20} {sum(prompts.values()):>6} prompts sur {len(prompts)} jours', file=sys.stderr)
+    print(f'  {"history Claude":20} {sum(claude_prompts.values()):>6} prompts sur {len(claude_prompts)} jours', file=sys.stderr)
+    print(f'  {"prompts omp / pi":20} {sum(pi_prompts.values()):>6} prompts sur {len(pi_prompts)} jours', file=sys.stderr)
     host = a.host or socket.gethostname().split('.')[0]
     path = DATA / f'usage-{host}.json'
     old = json.load(open(path, encoding='utf-8')) if path.exists() else None
@@ -127,6 +157,7 @@ def cmd_collect(a):
         'kind': 'machine', 'host': host, 'year': a.year, 'generated': now(),
         'rows': keep_best(old['rows'] if old and old.get('year') == a.year else [], rows + rec),
         'prompts': dict(sorted(prompts.items())), 'hours': {str(k): v for k, v in sorted(hours.items())},
+        'claude_prompts': dict(sorted(claude_prompts.items())),  # seuls ceux-là servent à estimer les jours purgés
         'sessions': sessions})
 
 
@@ -274,7 +305,7 @@ def estimate_gaps(files, today):
             if r[1] in CLAUDE_TOOLS and r[8] != 'e':
                 by_day[r[0]] += sum(r[3:7])
                 parts = [a + b for a, b in zip(parts, r[3:7])]
-        for day, n in f['prompts'].items():
+        for day, n in f.get('claude_prompts', f['prompts']).items():
             if by_day[day]:
                 ratios.append(by_day[day] / n)
     if not ratios:
@@ -285,7 +316,7 @@ def estimate_gaps(files, today):
         if f['kind'] != 'machine':
             continue
         known = {r[0] for r in f['rows'] if r[1] in CLAUDE_TOOLS}
-        for day, n in f['prompts'].items():
+        for day, n in f.get('claude_prompts', f['prompts']).items():
             if day not in known and day < today:
                 est = n * per_prompt
                 out.append((f['host'], [day, 'Claude Code', ESTIMATED_MODEL, *(round(est * p / total) for p in parts), 0, 'e']))
@@ -332,7 +363,7 @@ def compute(files, today=None):
     for d, n in prompts.items():
         wk[date.fromisoformat(d).weekday() >= 5] += n
     s['weekend'] = wk[True] / (sum(wk.values()) or 1)
-    s['sub'] = s['tools']['Sous-agents Claude'] / (s['total'] or 1)
+    s['sub'] = sum(v for k, v in s['tools'].items() if k.startswith('Sous-agents')) / (s['total'] or 1)
     s['persona'] = persona(s)
     return s
 

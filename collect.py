@@ -394,8 +394,43 @@ def vscode_agents(agg):
     return n
 
 
+# ---------- omp (oh-my-pi) et pi : ajout ai-wrapped ----------
+# Sessions jsonl. Réponses : {"type":"message","message":{"role":"assistant","model","usage":{input,output,cacheRead,cacheWrite}}}.
+# Appels annexes (titres, résumés...) : {"type":"model_usage","model","usage":{...}}.
+# Les sessions des sous-agents sont dans un dossier <session>/ à côté du .jsonl parent.
+def pi_roots():
+    roots = [(HOME / '.omp' / 'agent' / 'sessions', 'omp'), (HOME / '.pi' / 'agent' / 'sessions', 'pi')]
+    if os.environ.get('PI_CODING_AGENT_DIR'):
+        roots.append((Path(os.environ['PI_CODING_AGENT_DIR']) / 'sessions', 'pi'))
+    for root, name in roots:
+        for path in glob.glob(str(root / '**' / '*.jsonl'), recursive=True):
+            yield path, name, len(Path(path).relative_to(root).parts) > 2
+
+
+def pi_agents(agg):
+    n = 0
+    for path, name, sub in pi_roots():
+        n += 1
+        tool = 'Sous-agents ' + name if sub else name
+        for line in read_lines(path):
+            if b'"usage"' not in line:
+                continue
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            m = d.get('message') if d.get('type') == 'message' else d if d.get('type') == 'model_usage' else None
+            if not isinstance(m, dict) or not isinstance(m.get('usage'), dict):
+                continue
+            u = m['usage']
+            agg.add(tool, path, m.get('model'), parse_ts(d.get('timestamp')),
+                    u.get('input'), u.get('cacheWrite'), u.get('cacheRead'), u.get('output'),
+                    key='p:%s|%s' % (path, d.get('id')))
+    return n
+
+
 PROVIDERS = [('Claude Code', claude_code), ('Codex', codex), ('Hermes', hermes), ('Gemini CLI', gemini), ('Antigravity', antigravity), ('Qwen Code', qwen),
-             ('OpenCode', opencode), ('Cline / Roo / Kilo', vscode_agents)]
+             ('OpenCode', opencode), ('Cline / Roo / Kilo', vscode_agents), ('omp / pi', pi_agents)]
 
 
 def main():

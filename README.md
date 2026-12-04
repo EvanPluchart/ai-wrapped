@@ -1,10 +1,10 @@
 # AI Wrapped
 
 Le « Wrapped » de ton année avec l'IA : une story animée en 8 cartes, dans un seul fichier HTML,
-générée depuis tes vraies données d'usage (Claude Code, Codex, Gemini CLI, exports ChatGPT, claude.ai…),
+générée depuis tes vraies données d'usage (Claude Code, omp, Codex, Gemini CLI, OpenCode, exports ChatGPT, claude.ai…),
 sur toutes tes machines.
 
-`spotify-wrapped` `claude-code` `ccusage` `tokens` `llm` `dataviz` `python` `html` `year-in-review`
+`spotify-wrapped` `claude-code` `omp` `oh-my-pi` `ccusage` `tokens` `llm` `dataviz` `python` `html` `year-in-review`
 
 ![Le total de l'année](docs/total.jpg)
 
@@ -21,7 +21,7 @@ sur toutes tes machines.
 - **Le total** : tokens traités, coût au tarif de l'API, en romans et en années de lecture.
 - **Le calendrier** : chaque jour actif, ton record, ta plus longue série.
 - **Les mois, les modèles, les heures** : quand tu bosses, et quel modèle a pris la relève de l'autre.
-- **Tes agents** : Claude Code, Codex, Gemini CLI, OpenCode, sous-agents…
+- **Tes agents** : Claude Code, omp (oh-my-pi), pi, Codex, Gemini CLI, OpenCode, Cline, sous-agents…
 - **Ton genre** : Cache Wizard, Night Shipper, Weekend Warrior, Chef d'orchestre…
 
 Bouton en haut à droite pour passer de la version PC à la version mobile. Flèches ou clic pour naviguer.
@@ -80,6 +80,8 @@ fichiers, donc il ne voit que le dernier mois. AI Wrapped va aussi chercher ce q
 | Source | Contenu | Qualité |
 | --- | --- | --- |
 | `~/.claude/projects` et sessions Cowork | tokens exacts par réponse | mesuré |
+| `~/.omp/agent/sessions`, `~/.pi/agent/sessions` | tokens exacts par réponse, sous-agents compris, heure de chaque prompt | mesuré |
+| Codex, Gemini CLI, OpenCode, Cline, Roo, Kilo, Qwen, Hermes, Antigravity | tokens exacts par réponse | mesuré |
 | `~/.claude/stats-cache.json` (cache de `/stats`) | entrée et sortie par jour et par modèle | reconstitué |
 | `~/.claude/history.jsonl` | l'heure de chaque prompt, jamais purgé | sert à estimer les trous |
 | Exports claude.ai, ChatGPT, Gemini | messages datés | estimé |
